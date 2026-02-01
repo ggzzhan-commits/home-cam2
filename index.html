@@ -1,0 +1,91 @@
+<script>
+        const peer = new Peer(); 
+        let localStream = null;
+
+        // 获取 DOM 元素
+        const menu = document.getElementById('menu');
+        const cameraUI = document.getElementById('camera-ui');
+        const viewUI = document.getElementById('view-ui');
+        const myIdDisplay = document.getElementById('my-peer-id');
+        const statusText = document.getElementById('status');
+        const remoteVideo = document.getElementById('remoteVideo');
+
+        peer.on('open', (id) => {
+            myIdDisplay.innerText = id;
+            console.log("My ID: " + id);
+        });
+
+        peer.on('error', (err) => {
+            alert("发生错误: " + err.type);
+            statusText.innerText = "连接错误: " + err.type;
+        });
+
+        // --- 模式 A: 电脑端 (摄像头) ---
+        async function startCameraMode() {
+            menu.classList.add('hidden');
+            cameraUI.classList.remove('hidden');
+
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { width: 1280, height: 720, facingMode: "user" }, 
+                    audio: true 
+                });
+                document.getElementById('localVideo').srcObject = localStream;
+                document.getElementById('localVideo').style.display = 'block';
+
+                // 电脑端：当收到呼叫时
+                peer.on('call', (call) => {
+                    console.log("收到连接请求，接听中...");
+                    // 必须接听并把流发回去
+                    call.answer(localStream); 
+                });
+
+            } catch (err) {
+                alert("无法开启摄像头: " + err.message);
+            }
+        }
+
+        // --- 模式 B: 手机端 (监视器) ---
+        function startViewMode() {
+            menu.classList.add('hidden');
+            viewUI.classList.remove('hidden');
+        }
+
+        function connectToCamera() {
+            const targetId = document.getElementById('target-id').value.trim();
+            if (!targetId) return alert("请输入ID");
+
+            statusText.innerText = "正在尝试打通隧道...";
+            
+            // 【关键修复】: iOS Safari 不喜欢空流连接
+            // 我们创建一个 1x1 像素的空白画布，伪装成视频流发过去
+            // 这样浏览器就会认为这是一个正常的“双向视频通话”，从而放行数据
+            const canvas = document.createElement("canvas");
+            canvas.width = 1; canvas.height = 1;
+            const fakeStream = canvas.captureStream(10); // 10 FPS 的假流
+
+            // 发起呼叫，带上假流
+            const call = peer.call(targetId, fakeStream);
+
+            // 当收到电脑回传的真画面时
+            call.on('stream', (remoteStream) => {
+                statusText.innerText = "收到信号！如果黑屏请点击画面";
+                console.log("收到流数据");
+                
+                remoteVideo.style.display = 'block';
+                remoteVideo.srcObject = remoteStream;
+                
+                // 【强制播放修复】iOS 必须通过代码触发播放
+                remoteVideo.play().catch(e => {
+                    statusText.innerText = "请点击一下屏幕开始播放";
+                });
+            });
+
+            call.on('close', () => alert("连接已断开"));
+        }
+
+        // 辅助：点击视频强制重载（解决 iOS 卡住问题）
+        remoteVideo.addEventListener('click', () => {
+            if(remoteVideo.srcObject) remoteVideo.play();
+        });
+    </script>
